@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Appel Brute Force Solver</title>
+    <link rel="stylesheet" href="styles.css">
+    <style>
+        .combo-toggle {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 3px;
+            padding: 5px 4px 4px;
+            cursor: default;
+        }
+        .combo-toggle-label {
+            font-weight: bold;
+            font-size: 13px;
+            cursor: pointer;
+            user-select: none;
+            line-height: 1;
+        }
+        .combo-max-input {
+            width: 36px;
+            padding: 2px 3px;
+            font-size: 11px;
+            text-align: center;
+            background: #1a1a1a;
+            border: 1px solid #333;
+            border-radius: 3px;
+            color: #aaa;
+            -moz-appearance: textfield;
+        }
+        .combo-max-input::-webkit-outer-spin-button,
+        .combo-max-input::-webkit-inner-spin-button { -webkit-appearance: none; }
+        .combo-max-input:focus { border-color: #0077ff; outline: none; color: #fff; }
+        .combo-toggle.disabled .combo-max-input { opacity: 0.3; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+    <h2>Appel Brute Force Solver</h2>
+
+    <div class="container" style="align-items: flex-start;">
+
+        <!-- LEFT: Inputs + Settings -->
+        <div class="col" style="flex: 1; min-width: 0;">
+            <label>Level Code:</label>
+            <textarea id="levelCode" placeholder="Paste Level Code...">1234760196Z2Z398Z1Z2Z2Z188Z1Z5Z76Z1Z1Z2Z2Z1Z1Z195Z2Z1Z1Z195Z2Z1Z1Z194Z50Z1Z2Z1Z1Z194Z2Z2Z1Z193Z50Z1Z2Z1Z1Z194Z2Z2Z1Z193Z50Z1Z2Z1Z1Z194Z2Z2Z1Z36253ZZ1Z1183Z3Z1Z1Z390Z3Z1Z1Z390Z3Z1Z1Z36450ZZB594Z0ZZZ0Z0</textarea>
+
+            <label>Initial Player State (JSON):</label>
+            <textarea id="playerState" placeholder="Paste JSON from console..."></textarea>
+            <button onclick="getDefaultState()">Get Default State for Level</button>
+
+            <div style="border-top: 1px solid #2a2a2a; margin: 4px 0;"></div>
+
+            <div style="display:flex; align-items:center; gap:10px;">
+                <label style="margin:0;">Search Depth (Frames):</label>
+                <input type="number" id="depth" value="6" min="1" max="99" style="width:60px; padding:6px 8px;">
+            </div>
+
+            <label>Optimization Goal <span style="font-weight:normal; color:#555;">(expression scored at final frame)</span>:</label>
+            <div style="display:flex; gap:8px; align-items:stretch;">
+                <input type="text" id="goalExpr" value="PLAYER_X" placeholder="e.g. Math.abs(33 - PLAYER_X)" style="flex:1; font-family:monospace; font-size:13px;">
+                <select id="goalDir" style="flex:0 0 auto; min-width:130px;">
+                    <option value="max">Maximize</option>
+                    <option value="min">Minimize</option>
+                </select>
+            </div>
+            <div style="font-size: 11px; color: #555; margin-top: -4px;">
+                Presets:
+                <a href="#" onclick="setGoal('PLAYER_X','max');return false" style="color:#0077ff;">Max X</a>
+                <a href="#" onclick="setGoal('PLAYER_X','min');return false" style="color:#0077ff;">Min X</a>
+                <a href="#" onclick="setGoal('PLAYER_Y','max');return false" style="color:#0077ff;">Max Y</a>
+                <a href="#" onclick="setGoal('Math.abs(PLAYER_SX)','max');return false" style="color:#0077ff;">Max Speed</a>
+                <a href="#" onclick="setGoal('PLAYER_X + 4*(PLAYER_SX - 10)','max');return false" style="color:#0077ff;">X and SX</a>
+                (same fields as Kill Zone)
+            </div>
+
+            <label>Frame Pins <span style="font-weight:normal; color:#555;">(force exact keys on specific frames)</span>:</label>
+            <input type="text" id="framePins" placeholder="e.g. 1:WD, 3:D, 5:" style="font-family: monospace;">
+            <div style="font-size: 11px; color: #555; margin-top: -4px;">
+                Format: <code style="color:#888; background:#222; padding:1px 4px; border-radius:2px;">frame:keys</code> — e.g.
+                <code style="color:#888; background:#222; padding:1px 4px; border-radius:2px;">1:WD</code> forces frame 1 to press W+D,
+                <code style="color:#888; background:#222; padding:1px 4px; border-radius:2px;">4:</code> forces frame 4 to press nothing.
+                Frames are 1-based.
+            </div>
+            <label>Kill Zone Expression <span style="font-weight:normal; color:#555;">(prune branch if true)</span>:</label>
+            <input type="text" id="killZone" placeholder="e.g. PLAYER_X > 300 || is_falling < 5" style="font-family: monospace;">
+            <div style="font-size: 11px; color: #555; margin-top: -4px;">
+                Fields: PLAYER_X, PLAYER_Y, PLAYER_SX, PLAYER_SY, is_jumping, is_falling, player_state, player_wall, flipped, PLAYER_DIR, KEY_UP, last_tick_keys, wasInSpikeTileLastFrame, friction, friction_dx, friction_dy
+                <span style="color:#666;">also: <code style="color:#888; background:#222; padding:1px 4px; border-radius:2px;">frame</code> (1-based tick index)</span>
+            </div>
+
+            <label>Enabled Key Combos:</label>
+            <div class="combo-grid-header">
+                <span style="font-size:11px; color:#555;">Click label to toggle &middot; set a number to cap max total frames</span>
+                <div class="combo-grid-actions">
+                    <button class="combo-grid-btn" onclick="setAllCombos(true)">All On</button>
+                    <button class="combo-grid-btn" onclick="setAllCombos(false)">All Off</button>
+                </div>
+            </div>
+            <div class="combo-grid" id="comboGrid"></div>
+        </div>
+
+        <!-- RIGHT: Controls + Stats + Preview -->
+        <div class="col" style="flex: 1.4; min-width: 0; display: flex; flex-direction: column; gap: 10px;">
+
+            <!-- START / STOP -->
+            <div style="display:flex; gap:10px;">
+                <button style="flex:2; padding:12px;" onclick="startSolver()">START</button>
+                <button class="stop" style="flex:1; padding:12px;" onclick="solver.stop()">STOP</button>
+            </div>
+
+            <!-- Stats Box with Progress -->
+            <div id="stats">
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 4px 16px;">
+                    <div class="stat-row">Status: <span id="statusText">Idle</span></div>
+                    <div class="stat-row">Best Score: <span id="bestScore" class="highlight">-</span></div>
+                    <div class="stat-row">Unique Positions: <span id="iterCount">0</span></div>
+                    <div class="stat-row">Time: <span id="solveTime">0.00s</span></div>
+                </div>
+            </div>
+
+            <!-- Manual Replay -->
+            <div id="replaySection">
+                <div style="display:flex; align-items:center; gap:12px; margin-bottom:6px;">
+                    <h3 style="color:#0077ff; font-size:0.85em; font-weight:bold; text-transform:uppercase; letter-spacing:2px; margin:0;">Manual Replay</h3>
+                    <span style="font-size:11px; color:#555; font-family:monospace;">e.g. <code style="color:#999; background:#222; padding:1px 5px; border-radius:3px;">WD, D, D, , A</code></span>
+                </div>
+                <div style="display:flex; gap:10px; align-items:stretch;">
+                    <input type="text" id="replayInput" placeholder="WD, D, D, , A" style="flex:1; font-family:monospace; font-size:13px;">
+                    <button onclick="runManualReplay()" style="white-space:nowrap; background:#005fcc; padding:10px 16px;">Run</button>
+                </div>
+                <div id="replayError" style="font-size:12px; color:#ff6666; font-family:monospace; margin-top:4px; min-height:14px;"></div>
+            </div>
+
+            <!-- Frame Preview Strip -->
+            <div id="framePreviewSection" style="margin: 0;">
+                <div id="framePreviewHeader">
+                    <h3>Frame Preview</h3>
+                    <span id="assetsStatus">Renderer not loaded</span>
+                </div>
+                <div id="frameStrip">
+                    <div id="noFrames">Run the solver or a manual replay to see frame previews</div>
+                </div>
+                <div id="selectedFrameInfo">
+                    <div id="frameInfoSummary">
+                        <span style="color:#444">Click a frame to inspect it</span>
+                        <span id="frameInfoToggle"></span>
+                    </div>
+                    <div id="frameInfoExpanded"></div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script src="touching.js"></script>
+    <script src="physics.js"></script>
+    <script src="levelRenderer.js"></script>
+    <script src="solver.js"></script>
+    <script src="app.js"></script>
+
+</body>
+</html>
